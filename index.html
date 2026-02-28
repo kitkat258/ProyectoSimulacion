@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>LCG Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", sans-serif;
+        background: #f2f6ff;
+        color: #0b1f44;
+        height: 100vh;
+      }
+
+      .container {
+        height: 100vh;
+        display: grid;
+        grid-template-columns: 350px 1fr;
+        gap: 20px;
+        padding: 20px;
+      }
+
+      .panel {
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(12px);
+        border-radius: 18px;
+        padding: 20px;
+        box-shadow: 0 10px 25px rgba(0, 60, 150, 0.08);
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+      }
+
+      h1 {
+        margin-top: 0;
+        color: #0d47a1;
+        font-size: 20px;
+      }
+
+      .controls {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      input {
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid #cddfff;
+      }
+
+      button {
+        padding: 8px;
+        border: none;
+        border-radius: 8px;
+        background: #1565c0;
+        color: white;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(21, 101, 192, 0.2);
+      }
+
+      button:hover {
+        background: #0d47a1;
+      }
+
+      .results {
+        margin-top: 15px;
+        font-size: 14px;
+      }
+
+      .numbers-box {
+        margin-top: 15px;
+        flex: 1;
+        overflow-y: auto;
+        font-size: 11px;
+        background: #f7faff;
+        padding: 10px;
+        border-radius: 10px;
+        border: 1px solid #e0ecff;
+      }
+
+      .right {
+        display: grid;
+        grid-template-rows: 1fr 1fr;
+        gap: 20px;
+      }
+
+      .chart-box {
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 18px;
+        padding: 15px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.05);
+      }
+
+      canvas {
+        width: 100% !important;
+        height: 100% !important;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <!-- PANEL IZQUIERDO -->
+      <div class="panel">
+        <h1>LCG - Generador</h1>
+
+        <div class="controls">
+          <input type="number" id="n" value="500" placeholder="Cantidad" />
+          <input type="number" id="seed" value="12345" placeholder="Semilla" />
+          <button onclick="generate()">Generar</button>
+        </div>
+
+        <div class="results" id="results"></div>
+
+        <div class="numbers-box" id="numbersList"></div>
+      </div>
+
+      <!-- PANEL DERECHO -->
+      <div class="right">
+        <div class="chart-box">
+          <canvas id="histogram"></canvas>
+        </div>
+
+        <div class="chart-box">
+          <canvas id="scatter"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      function LCG(n, seed) {
+        let a = 1664525;
+        let c = 1013904223;
+        let m = Math.pow(2, 32);
+        let x = seed;
+        let numbers = [];
+
+        for (let i = 0; i < n; i++) {
+          x = (a * x + c) % m;
+          numbers.push(x / m);
+        }
+        return numbers;
+      }
+
+      function meanTest(numbers) {
+        let n = numbers.length;
+        let mean = numbers.reduce((a, b) => a + b, 0) / n;
+        let z = (mean - 0.5) / Math.sqrt(1 / (12 * n));
+        return { mean, z };
+      }
+
+      function chiSquareTest(numbers, k = 10) {
+        let n = numbers.length;
+        let expected = n / k;
+        let bins = new Array(k).fill(0);
+
+        numbers.forEach((num) => {
+          let index = Math.floor(num * k);
+          if (index === k) index = k - 1;
+          bins[index]++;
+        });
+
+        let chi = 0;
+        bins.forEach((obs) => {
+          chi += Math.pow(obs - expected, 2) / expected;
+        });
+
+        return { chi, bins };
+      }
+
+      let histChart, scatterChart;
+
+      function generate() {
+        let n = parseInt(document.getElementById("n").value);
+        let seed = parseInt(document.getElementById("seed").value);
+
+        let numbers = LCG(n, seed);
+
+        document.getElementById("numbersList").innerText = numbers
+          .map((num) => num.toFixed(4))
+          .join(", ");
+
+        let meanRes = meanTest(numbers);
+        let chiRes = chiSquareTest(numbers);
+
+        document.getElementById("results").innerHTML = `
+        <strong>Media:</strong> ${meanRes.mean.toFixed(4)}<br>
+        <strong>Z:</strong> ${meanRes.z.toFixed(3)}<br>
+        <strong>Chi²:</strong> ${chiRes.chi.toFixed(3)}<br>
+        <strong>Conclusión:</strong> 
+        ${
+          Math.abs(meanRes.z) < 1.96 && chiRes.chi < 16.92
+            ? "Pasa al 95%"
+            : "No pasa al 95%"
+        }
+    `;
+
+        let labels = [];
+        for (let i = 0; i < 10; i++) {
+          labels.push(`${(i / 10).toFixed(1)}-${((i + 1) / 10).toFixed(1)}`);
+        }
+
+        if (histChart) histChart.destroy();
+
+        histChart = new Chart(document.getElementById("histogram"), {
+          type: "bar",
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: "Frecuencia",
+                data: chiRes.bins,
+              },
+            ],
+          },
+          options: { responsive: true, maintainAspectRatio: false },
+        });
+
+        let scatterData = [];
+        for (let i = 0; i < numbers.length - 1; i++) {
+          scatterData.push({ x: numbers[i], y: numbers[i + 1] });
+        }
+
+        if (scatterChart) scatterChart.destroy();
+
+        scatterChart = new Chart(document.getElementById("scatter"), {
+          type: "scatter",
+          data: {
+            datasets: [
+              {
+                label: "uₙ vs uₙ₊₁",
+                data: scatterData,
+                pointRadius: 2,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { min: 0, max: 1 },
+              y: { min: 0, max: 1 },
+            },
+          },
+        });
+      }
+    </script>
+  </body>
+</html>
